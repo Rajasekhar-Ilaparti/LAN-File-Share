@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LAN Share</title>
+<meta name="description" content="Send photos, files and folders between Android, iPhone and PC over the same Wi-Fi. Pair with a QR code or 6-digit code.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d6dcf0,#252d48);--mute:light-dark(#5a6178,#9aa3bf);--blue:#1240e0;--ok:#0a8a4a;--bad:#c1121f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0;line-height:1.1}
+h2{font-size:18px}
+button,.btn{font:600 16px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--blue);color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button:focus-visible,.btn:focus-within,input:focus-visible{outline:3px solid #7aa0ff;outline-offset:2px}
+.ghost{background:transparent;color:var(--blue);border:1.5px solid var(--blue)}
+.hint{color:var(--mute);font-size:14px;margin:8px 0 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--blue);color:#fff;padding:18px 16px 22px}
+header .in{max-width:900px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header h1{font-size:34px}
+header p{margin:4px 0 0;opacity:.85;font-size:14px}
+.pill{background:rgba(255,255,255,.18);padding:6px 12px;border-radius:99px;font-size:14px;font-weight:600}
+.pill.ok::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#5df59a;margin-right:7px}
+main{max-width:900px;margin:auto;padding:16px;display:grid;gap:14px}
+.card{background:var(--zone);border:1px solid var(--line);border-radius:14px;padding:16px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.me{text-align:center}
+#qr{background:#fff;padding:12px;border-radius:12px;display:inline-block;margin:12px 0 6px;min-height:204px;min-width:204px}
+#qr img,#qr canvas{display:block}
+.code{font:600 40px "Space Grotesk",sans-serif;letter-spacing:.12em}
+form{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+form input{flex:1 1 150px;font:600 22px "Space Grotesk",sans-serif;letter-spacing:.15em;padding:8px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.peer{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.btns .btn{flex:1 1 140px}
+#drop{margin-top:12px;border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--mute);font-size:14px}
+#drop.over{border-color:var(--blue);color:var(--blue)}
+</style>
+<header><div class="in">
+  <div><h1>LAN Share</h1><p>Photos, files and folders between phones and PCs</p></div>
+  <span id="st" class="pill">Starting…</span>
+</div></header>
+
+<main>
+<section id="pair" class="grid">
+  <div class="card me">
+    <h2>This device</h2>
+    <div id="qr"></div>
+    <div class="code" id="mycode">······</div>
+    <p class="hint">On the other device, scan this QR code with the camera or type the code.</p>
+  </div>
+  <div class="card">
+    <h2>Connect to a device</h2>
+    <form id="jf" autocomplete="off">
+      <input id="jc" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="000000" aria-label="6-digit code">
+      <button>Connect</button>
+    </form>
+    <p class="hint">Both devices should be on the same Wi-Fi or hotspot. Pairing needs internet for a moment. After that, files go straight from device to device.</p>
+  </div>
+</section>
+
+<section id="link" hidden>
+  <div class="card peer"><div>Connected to <b id="pname">device</b></div><button id="disc" class="ghost">Disconnect</button></div>
+  <div class="card" style="margin-top:14px">
+    <h2>Send</h2>
+    <div class="btns">
+      <label class="btn">Photos &amp; videos<input type="file" id="fImg" accept="image/*,video/*" multiple hidden></label>
+      <label class="btn">Files<input type="file" id="fAny" multiple hidden></label>
+      <label class="btn" id="folderBtn">Folder<input type="file" id="fDir" webkitdirectory multiple hidden></label>
+    </div>
+    <div id="drop">Or drop files here</div>
+    <p class="hint">Keep this page open with the screen on until transfers finish.</p>
+  </div>
+</section>
+
+<style>
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+#list li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
+.th{width:52px;height:52px;border-radius:8px;background:var(--zone);display:grid;place-items:center;font:600 20px "Space Grotesk",sans-serif;color:var(--blue);overflow:hidden}
+.th img{width:100%;height:100%;object-fit:cover}
+.nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:6px;background:var(--zone);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .15s}
+li.done .bar i{background:var(--ok)}li.fail .bar i{background:var(--bad)}
+li .btn{min-height:40px;padding:0 14px;font-size:14px}
+</style>
+<section class="card">
+  <div class="row"><h2>Transfers</h2><button id="zip" class="ghost" hidden>Save all as ZIP</button></div>
+  <ul id="list"></ul>
+  <p id="empty" class="hint">Nothing sent or received yet.</p>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const CHUNK = 64 * 1024, HIGH = 1024 * 1024, PFX = 'lanshare-rs-';
+const ua = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const devName = /Android/.test(ua) ? 'Android phone' : isIOS ? (/iPad/.test(ua) ? 'iPad' : 'iPhone')
+  : /Windows/.test(ua) ? 'Windows PC' : /Mac/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux PC' : 'Device';
+
+let peer = null, conn = null, dc = null, myCode = '', cur = null, sending = false, wake = null;
+let rq = Promise.resolve();
+const items = [], sendQ = [];
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = b => b < 1024 ? b + ' B' : b < 1048576 ? (b/1024).toFixed(1) + ' KB' : b < 1073741824 ? (b/1048576).toFixed(1) + ' MB' : (b/1073741824).toFixed(2) + ' GB';
+function setStatus(t, ok) { $('st').textContent = t; $('st').className = 'pill' + (ok ? ' ok' : ''); }
+
+/* ---------- pairing ---------- */
+function start() {
+  myCode = String(Math.floor(100000 + Math.random() * 900000));
+  peer = new Peer(PFX + myCode, { debug: 0 });
+  peer.on('open', () => {
+    $('mycode').textContent = myCode;
+    drawQR();
+    if (!conn) setStatus('Ready', true);
+    const j = new URLSearchParams(location.search).get('join');
+    if (j && /^\d{6}$/.test(j) && j !== myCode) { history.replaceState(null, '', location.pathname); join(j); }
+  });
+  peer.on('connection', c => {
+    if (conn && conn.open) { c.on('open', () => c.close()); return; }
+    setup(c);
+  });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') { peer.destroy(); start(); return; }
+    if (e.type === 'peer-unavailable') { setStatus('Device not found. Check the code'); return; }
+    if (['network','server-error','socket-error','socket-closed'].includes(e.type)) { if (!conn) setStatus('No internet to pair'); return; }
+    setStatus('Error: ' + e.type);
+  });
+  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch (_) {} }, 2000); });
+}
+function drawQR() {
+  const el = $('qr'); el.innerHTML = '';
+  new QRCode(el, { text: location.origin + location.pathname + '?join=' + myCode, width: 180, height: 180, correctLevel: QRCode.CorrectLevel.M });
+}
+function join(code) {
+  if (conn && conn.open) return;
+  setStatus('Connecting…');
+  setup(peer.connect(PFX + code, { reliable: true, serialization: 'raw' }));
+}
+function setup(c) {
+  conn = c;
+  c.on('open', () => {
+    dc = c.dataChannel;
+    dc.binaryType = 'arraybuffer';
+    dc.bufferedAmountLowThreshold = 256 * 1024;
+    dc.addEventListener('message', e => { const d = e.data; rq = rq.then(() => onMsg(d)).catch(console.error); });
+    dc.send(JSON.stringify({ t: 'hello', name: devName }));
+    $('pair').hidden = true; $('link').hidden = false;
+    setStatus('Connected', true);
+    keepAwake();
+    pump();
+  });
+  const lost = () => {
+    if (conn !== c) return;
+    conn = null; dc = null;
+    $('pair').hidden = false; $('link').hidden = true;
+    setStatus('Disconnected');
+    if (cur) { fail(cur); cur = null; }
+    sendQ.splice(0).forEach(fail);
+    if (wake) { wake.release().catch(() => {}); wake = null; }
+  };
+  c.on('close', lost); c.on('error', lost);
+}
+async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch (_) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && conn) keepAwake(); });
+
+/* ---------- receiving ---------- */
+async function onMsg(d) {
+  if (typeof d === 'string') {
+    const m = JSON.parse(d);
+    if (m.t === 'hello') $('pname').textContent = String(m.name).slice(0, 40);
+    else if (m.t === 'meta') { cur = addItem('in', m.name, m.path, m.size, m.type); cur.parts = []; cur.got = 0; }
+    else if (m.t === 'end' && cur) {
+      cur.blob = new Blob(cur.parts, { type: cur.type || 'application/octet-stream' });
+      cur.parts = null; finish(cur); cur = null;
+    }
+    return;
+  }
+  if (d instanceof Blob) d = await d.arrayBuffer();
+  if (!cur) return;
+  cur.parts.push(d); cur.got += d.byteLength; progress(cur, cur.got);
+}
+
+/* ---------- sending ---------- */
+function queue(files) {
+  for (const f of files) {
+    const it = addItem('out', f.name, f.webkitRelativePath || f.name, f.size, f.type);
+    it.file = f; sendQ.push(it);
+  }
+  pump();
+}
+async function pump() {
+  if (sending || !dc || dc.readyState !== 'open') return;
+  sending = true;
+  try { while (sendQ.length && dc && dc.readyState === 'open') { await sendFile(sendQ[0], dc); sendQ.shift(); } }
+  catch (e) { console.error(e); }
+  finally { sending = false; }
+}
+function drained(ch) {
+  return new Promise(r => { ch.addEventListener('bufferedamountlow', r, { once: true }); ch.addEventListener('close', r, { once: true }); });
+}
+async function sendFile(it, ch) {
+  const f = it.file;
+  ch.send(JSON.stringify({ t: 'meta', name: f.name, path: it.path, size: f.size, type: f.type }));
+  let off = 0;
+  while (off < f.size) {
+    if (ch.readyState !== 'open') throw new Error('channel closed');
+    if (ch.bufferedAmount > HIGH) { await drained(ch); continue; }
+    const buf = await f.slice(off, off + CHUNK).arrayBuffer();
+    ch.send(buf); off += buf.byteLength; progress(it, off);
+  }
+  ch.send(JSON.stringify({ t: 'end' }));
+  it.blob = f; finish(it);
+}
+
+/* ---------- list UI ---------- */
+function addItem(dir, name, path, size, type) {
+  const it = { dir, name: String(name), path: String(path || name), size: +size || 0, type: String(type || ''), t0: performance.now(), lu: 0 };
+  const li = document.createElement('li');
+  const folder = it.path.includes('/') ? it.path.slice(0, it.path.lastIndexOf('/')) + ' · ' : '';
+  li.innerHTML = `<div class="th">${dir === 'in' ? '↓' : '↑'}</div>
+    <div><div class="nm">${esc(it.name)}</div><div class="sub">${esc(folder)}<span class="s">${dir === 'in' ? 'Receiving' : 'Waiting'} · ${fmt(it.size)}</span></div><div class="bar"><i></i></div></div>
+    <div class="act"></div>`;
+  it.el = li;
+  $('list').prepend(li); $('empty').hidden = true;
+  items.push(it);
+  return it;
+}
+function progress(it, n) {
+  const now = performance.now();
+  if (now - it.lu < 120 && n < it.size) return;
+  it.lu = now;
+  const pct = it.size ? Math.min(100, n / it.size * 100) : 100;
+  const sp = n / Math.max(0.001, (now - it.t0) / 1000);
+  it.el.querySelector('.bar i').style.width = pct.toFixed(1) + '%';
+  it.el.querySelector('.s').textContent = `${fmt(n)} of ${fmt(it.size)} · ${fmt(sp)}/s`;
+}
+function finish(it) {
+  it.done = true;
+  const secs = (performance.now() - it.t0) / 1000;
+  it.el.classList.add('done');
+  it.el.querySelector('.bar i').style.width = '100%';
+  it.el.querySelector('.s').textContent = `${it.dir === 'in' ? 'Received' : 'Sent'} · ${fmt(it.size)} in ${secs.toFixed(1)} s`;
+  if (it.dir === 'in') {
+    it.url = URL.createObjectURL(it.blob);
+    const a = document.createElement('a');
+    a.className = 'btn'; a.href = it.url; a.download = it.name; a.textContent = 'Save';
+    it.el.querySelector('.act').append(a);
+    if (it.type.startsWith('image/')) {
+      const img = new Image(); img.src = it.url; img.alt = '';
+      const th = it.el.querySelector('.th'); th.textContent = ''; th.append(img);
+    }
+    $('zip').hidden = items.filter(x => x.dir === 'in' && x.done).length < 2;
+  }
+}
+function fail(it) {
+  it.el.classList.add('fail');
+  it.el.querySelector('.s').textContent = 'Stopped (disconnected)';
+}
+
+/* ---------- controls ---------- */
+$('jf').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('jc').value.replace(/\D/g, '');
+  if (v.length !== 6) { setStatus('Enter the 6-digit code'); return; }
+  if (v === myCode) { setStatus('That is this device’s code'); return; }
+  join(v);
+});
+$('disc').addEventListener('click', () => { if (conn) conn.close(); });
+for (const id of ['fImg', 'fAny', 'fDir']) $(id).addEventListener('change', e => { queue([...e.target.files]); e.target.value = ''; });
+if (isIOS || !('webkitdirectory' in document.createElement('input'))) $('folderBtn').hidden = true;
+
+const drop = $('drop');
+addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
+addEventListener('drop', e => {
+  e.preventDefault(); drop.classList.remove('over');
+  if (dc && e.dataTransfer.files.length) queue([...e.dataTransfer.files]);
+});
+
+$('zip').addEventListener('click', async () => {
+  const b = $('zip'); b.disabled = true; b.textContent = 'Zipping…';
+  try {
+    const z = new JSZip(), used = new Set();
+    for (const it of items) if (it.dir === 'in' && it.done) {
+      let p = it.path, k = 1;
+      while (used.has(p)) p = it.path.replace(/(\.[^./]*)?$/, m => ` (${k++})${m}`);
+      used.add(p); z.file(p, it.blob);
+    }
+    const blob = await z.generateAsync({ type: 'blob', compression: 'STORE' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'LAN-Share-' + new Date().toLocaleDateString('en-CA') + '.zip';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { console.error(e); }
+  b.disabled = false; b.textContent = 'Save all as ZIP';
+});
+
+if (typeof Peer === 'undefined') setStatus('Could not load. Check internet');
+else start();
+}
+</script>
+</body>
+</html>

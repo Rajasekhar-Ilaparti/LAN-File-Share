@@ -68,6 +68,24 @@ Uninstall any time from **Settings → Apps**.
 - Type the address exactly as shown, starting with `http://`.
 - On public or guest Wi-Fi, turn on **Mobile hotspot** on the PC and connect the phone to it.
 
+## Phone to phone (web app)
+
+Send photos, files and folders straight between two phones, or a phone and a PC, with nothing to install.
+
+**Open: <https://rajasekhar-ilaparti.github.io/LAN-File-Share/>**
+
+1. Open the link on both devices, connected to the same Wi-Fi or hotspot.
+2. On one device, scan the QR code with the other device's camera, or type the 6-digit code.
+3. Pick **Photos & videos**, **Files** or **Folder** to send. The receiver taps **Save**, or **Save all as ZIP** to keep folders.
+
+Files go directly from device to device over WebRTC. The internet is used only to pair the two devices, through the free PeerJS server. Good to know:
+
+- iPhones can receive folders but can't send them, because Safari can't pick folders.
+- Received files are held in memory until saved, so very large files (over about 1 GB) may fail on phones.
+- Keep the page open with the screen on until transfers finish.
+
+The whole app is one file, [`docs/index.html`](docs/index.html), served by GitHub Pages.
+
 ## Build from source
 
 Requirements: Python 3.11, then
