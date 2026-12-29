@@ -1,5 +1,5 @@
 """
-LAN File Share  —  v5.1
+LAN File Share  —  v5.2
 ========================
 A Windows desktop app that shares a folder over your local network. Any phone
 or PC on the same Wi-Fi opens a link (or scans a QR code) and gets a modern
@@ -65,7 +65,7 @@ except ImportError:
 
 
 APP_NAME = "LAN File Share"
-APP_VERSION = "5.1"
+APP_VERSION = "5.2"
 AUTHOR_NAME = "Viraj"
 AUTHOR_URL = "https://github.com/Rajasekhar-Ilaparti"
 UPDATE_API = "https://api.github.com/repos/Rajasekhar-Ilaparti/LAN-File-Share/releases/latest"
@@ -473,7 +473,7 @@ ICON_SPRITE = r"""<svg width="0" height="0" style="position:absolute" aria-hidde
 
 THEME_BOOT = """<script>try{var t=localStorage.getItem('lfs-theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>"""
 CREDIT_HTML = (f'<div class="credit">Made with <span class="heart">\u2665</span> by {AUTHOR_NAME} \u00b7 '
-               f'<a href="{AUTHOR_URL}" target="_blank" rel="noopener">GitHub</a></div>')
+               f'<a href="{AUTHOR_URL}" target="_blank" rel="noopener">GitHub</a> \u00b7 v{APP_VERSION}</div>')
 
 PAGE_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
@@ -1009,8 +1009,14 @@ var fails=0;
 function ping(){var ctl=window.AbortController?new AbortController():null,t=setTimeout(function(){if(ctl)ctl.abort()},6000);
   fetch('/__ping',{cache:'no-store',signal:ctl?ctl.signal:undefined}).then(function(r){clearTimeout(t);if(r.status===401){location.reload();return}return r.json()})
   .then(function(j){if(!j)return;if(fails>=2){$('#offline').hidden=true;toast('Reconnected');refreshList()}fails=0;
-    if(j.uploads!==S.uploads){S.uploads=j.uploads;applyUploads()}})
+    if(j.uploads!==S.uploads){S.uploads=j.uploads;applyUploads()}
+    if(j.folder!==undefined&&j.folder!==D.folder)folderSwitched(j.root)})
   .catch(function(){clearTimeout(t);if(++fails>=2)$('#offline').hidden=false})}
+function folderSwitched(root){
+  // Files still waiting would land in the wrong folder, so stop them; the one uploading now finishes first
+  var n=0;U.q.forEach(function(u){if(u.st==='wait'){u.st='fail';u.err='The PC is now sharing a different folder';n++}});
+  if(n)renderUp();if(U.busy)return;
+  D.folder=-1;toast('The PC is now sharing “'+root+'”');setTimeout(function(){location.href='/'},1500)}
 setInterval(ping,8000);
 document.addEventListener('visibilitychange',function(){if(!document.hidden){ping();refreshList()}});
 window.addEventListener('online',ping);
@@ -1139,12 +1145,20 @@ class ServerState:
         self.on_received = on_received
         self.host = socket.gethostname()
         self.root_name = os.path.basename(os.path.normpath(directory)) or directory
+        self.folder_id = 0  # bumped on every folder switch so open pages know to reload
         self.lock = threading.Lock()
         self.devices = {}  # ip -> [name, last_seen]
         self.failed_logins = {}  # ip -> [count, locked_until]
         self.bytes_sent = self.bytes_received = 0
         self.files_sent = self.files_received = 0
         self.set_pin(pin)
+
+    def set_folder(self, directory):
+        """Share a different folder without restarting: the link, QR code and PIN stay the same."""
+        with self.lock:
+            self.directory = directory
+            self.root_name = os.path.basename(os.path.normpath(directory)) or directory
+            self.folder_id += 1
 
     def set_pin(self, pin):
         self.pin = pin or ""
@@ -1300,7 +1314,8 @@ class ShareHandler(http.server.BaseHTTPRequestHandler):
         if "pin" in qs and self.state.pin:
             # QR codes carry the PIN so scanning signs the phone straight in
             if self.state.check_pin(self.ip, qs["pin"][0]) == "ok":
-                return self.redirect(urllib.parse.quote(url.path), self.auth_cookie())
+                target = url.path if url.path.startswith("/") and not url.path.startswith("//") else "/"
+                return self.redirect(target, self.auth_cookie())
             return self.redirect("/__login?e=1&next=" + urllib.parse.quote(url.path))
 
         if not self.authorized():
@@ -1311,7 +1326,8 @@ class ShareHandler(http.server.BaseHTTPRequestHandler):
         self.state.seen(self.ip, self.headers.get("User-Agent", ""))
 
         if route == "/__ping":
-            return self.send_json({"ok": True, "uploads": self.state.uploads_enabled})
+            return self.send_json({"ok": True, "uploads": self.state.uploads_enabled,
+                                   "folder": self.state.folder_id, "root": self.state.root_name})
         if route == "/__api/list":
             return self.handle_api_list(qs)
         if route == "/__zip":
@@ -1402,7 +1418,7 @@ class ShareHandler(http.server.BaseHTTPRequestHandler):
         name = rel.split("/")[-1] if rel else self.state.root_name
         data = {
             "path": rel, "name": name, "root": self.state.root_name, "host": self.state.host,
-            "entries": entries, "uploads": self.state.uploads_enabled,
+            "entries": entries, "uploads": self.state.uploads_enabled, "folder": self.state.folder_id,
         }
         page = fill_template(
             PAGE_TEMPLATE,
@@ -2428,6 +2444,8 @@ class FileShareApp:
         self.auto_start = tk.BooleanVar(value=self.cfg.get("auto_start", False))
         self.check_updates = tk.BooleanVar(value=self.cfg.get("check_updates", True))
         self.update_info = None
+        self.folder_missing = False
+        self._ticks = 0
         self.url_var = tk.StringVar()
 
         root.title(APP_NAME)
@@ -2473,7 +2491,8 @@ class FileShareApp:
 
     def _label(self, parent, text="", size=10, weight="normal", color="text", **kw):
         font = (FONT_SEMI if weight == "semi" else FONT, size)
-        return tk.Label(parent, text=text, bg=parent.cget("bg"), fg=self.p[color], font=font, **kw)
+        kw.setdefault("bg", parent.cget("bg"))
+        return tk.Label(parent, text=text, fg=self.p[color], font=font, **kw)
 
     def _section(self, parent, text):
         return self._label(parent, text, 8, "semi", "muted")
@@ -2493,7 +2512,11 @@ class FileShareApp:
         tk.Label(hin, image=self.painter.pixel_logo(logo_scale), bg=p["card"], bd=0).pack(side="left")
         titles = tk.Frame(hin, bg=p["card"])
         titles.pack(side="left", padx=(px(14), 0))
-        self._label(titles, APP_NAME, 14, "semi").pack(anchor="w")
+        name_row = tk.Frame(titles, bg=p["card"])
+        name_row.pack(anchor="w")
+        self._label(name_row, APP_NAME, 14, "semi").pack(side="left")
+        self._label(name_row, f"v{APP_VERSION}", 9, "semi", color="accent", bg=p["accent_soft"],
+                    padx=px(7), pady=px(1)).pack(side="left", padx=(px(10), 0))
         self._label(titles, "Share files between this PC and any phone or computer on your Wi-Fi",
                     9, color="muted").pack(anchor="w")
         right = tk.Frame(hin, bg=p["card"])
@@ -2516,6 +2539,7 @@ class FileShareApp:
         gh = self._label(credit, "GitHub", 9, "semi", color="link", cursor="hand2")
         gh.pack(side="left", padx=(px(4), 0))
         gh.bind("<Button-1>", lambda e: webbrowser.open(AUTHOR_URL))
+        self._label(credit, f"\u00b7  v{APP_VERSION}", 9, color="muted").pack(side="left", padx=(px(4), 0))
 
         # Body: settings on the left; share panel and activity log on the right
         body = tk.Frame(self.root, bg=p["bg"])
@@ -2806,17 +2830,46 @@ class FileShareApp:
         chosen = filedialog.askdirectory(initialdir=self.folder.get() or os.path.expanduser("~"),
                                          title="Choose the folder to share")
         if chosen:
-            self.folder.set(os.path.normpath(chosen))
+            self.choose_folder(chosen)
+
+    def choose_folder(self, folder):
+        folder = os.path.normpath(folder)
+        current = os.path.normpath(self.folder.get().strip() or ".")
+        if os.path.normcase(folder) == os.path.normcase(current):
+            return
+        if self.state is not None:
+            new_name = os.path.basename(folder) or folder
+            devices = len(self.state.snapshot()["devices"])
+            who = (f"\n\n{devices} device{'s are' if devices != 1 else ' is'} connected now. "
+                   if devices else "\n\n")
+            if not messagebox.askyesno(
+                    "Switch the shared folder?",
+                    f"You're sharing “{self.state.root_name}”.\n\nShare “{new_name}” instead?"
+                    f"{who}The link, QR code and PIN stay the same, and open pages on phones "
+                    f"switch to the new folder by themselves.", parent=self.root):
+                return
+            if not os.path.isdir(folder):
+                messagebox.showerror("Folder not found", "That folder doesn't exist anymore.", parent=self.root)
+                return
+            old_name = self.state.root_name
+            self.state.set_folder(folder)
+            self._remember_folder(folder)
+            self.folder_missing = False
+            self.log(f"Now sharing '{self.state.root_name}' instead of '{old_name}'.", "success")
+        self.folder.set(folder)
+
+    def _remember_folder(self, folder):
+        recents = [f for f in self.cfg.get("recent_folders", []) if os.path.normcase(f) != os.path.normcase(folder)]
+        self.cfg["recent_folders"] = [folder] + recents[:7]
+        save_config(self.cfg)
 
     def show_recent_menu(self):
-        if not self.recent_btn.enabled:
-            return
         menu = tk.Menu(self.root, tearoff=0)
         recents = [f for f in self.cfg.get("recent_folders", []) if os.path.isdir(f)]
         if not recents:
             menu.add_command(label="No recent folders yet", state="disabled")
         for f in recents:
-            menu.add_command(label=f, command=lambda f=f: self.folder.set(f))
+            menu.add_command(label=f, command=lambda f=f: self.choose_folder(f))
         menu.tk_popup(self.recent_btn.winfo_rootx(),
                       self.recent_btn.winfo_rooty() + self.recent_btn.winfo_height() + self.px(4))
 
@@ -2968,8 +3021,8 @@ class FileShareApp:
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True).start()
         self.server, self.state, self.active_port = server, state, actual
 
-        recents = [f for f in self.cfg.get("recent_folders", []) if f != folder]
-        self.cfg["recent_folders"] = [folder] + recents[:7]
+        self._remember_folder(folder)
+        self.folder_missing = False
         self.cfg["port"] = actual
         self.cfg["adapter_ip"] = self.current_adapter()["ip"]
         self._save_settings()
@@ -2993,8 +3046,6 @@ class FileShareApp:
     def _set_running_ui(self, running):
         p = self.p
         self.start_btn.set(text="Stop sharing" if running else "Start sharing", kind="danger" if running else "primary")
-        self.change_btn.set(enabled=not running)
-        self.recent_btn.set(enabled=not running)
         self.port_field.entry.configure(state="disabled" if running else "normal")
         if running:
             self.pill.set("Sharing", p["success"], p["success_soft"])
@@ -3129,7 +3180,20 @@ class FileShareApp:
             names = ", ".join(n for n, ip in snap["devices"]) or "Devices connected"
             width = max(self.devices_cap.winfo_width() - 4, 60)
             self.devices_cap.configure(text=elide_middle(names, self.caption_font, width))
+            self._ticks += 1
+            if self._ticks % 5 == 0:  # every 5 s: file counts change as phones upload
+                self._check_shared_folder()
         self.root.after(1000, self._tick_stats)
+
+    def _check_shared_folder(self):
+        self._refresh_folder()
+        missing = not os.path.isdir(self.state.directory)
+        if missing and not self.folder_missing:
+            self.log(f"The shared folder '{self.state.root_name}' was moved, renamed or deleted. "
+                     f"Phones can't see any files until you choose a folder with “Change folder…”.", "error")
+        elif self.folder_missing and not missing:
+            self.log(f"The shared folder '{self.state.root_name}' is back.", "success")
+        self.folder_missing = missing
 
     # ---------------- actions ----------------
 
@@ -3223,9 +3287,16 @@ class FileShareApp:
             self.log(f"Couldn't start the installer: {e}", "error")
             self.update_btn.set(text=f"Update to {self.update_info['version']}", enabled=True)
             return
-        self.on_close()
+        self.on_close(ask=False)
 
-    def on_close(self):
+    def on_close(self, ask=True):
+        if self.server and ask:
+            devices = len(self.state.snapshot()["devices"])
+            if devices and not messagebox.askyesno(
+                    "Stop sharing and close?",
+                    f"{devices} device{'s are' if devices != 1 else ' is'} still connected. Closing stops sharing, "
+                    f"and any download or upload in progress will fail.\n\nClose {APP_NAME}?", parent=self.root):
+                return
         if self.server:
             self.stop_server()
         self.root.destroy()
