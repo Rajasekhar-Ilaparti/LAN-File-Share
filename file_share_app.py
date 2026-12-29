@@ -2415,6 +2415,82 @@ class StatusLine(tk.Frame):
             self.button.pack_forget()
 
 
+class Dialog(tk.Toplevel):
+    """A modal dialog in the app's own style (rounded buttons, theme colours,
+    a tinted icon), used instead of the plain system message box.
+    `build(frame)` can add extra content under the message."""
+    TONES = {"question": ("accent", "?"), "info": ("accent", "i"), "warn": ("warn", "!"), "error": ("danger", "\u00d7")}
+
+    def __init__(self, app, title, message, ok="OK", cancel=None, tone="question", ok_kind="primary",
+                 build=None, width=360):
+        p, px = app.p, app.px
+        super().__init__(app.root, bg=p["card"], highlightthickness=1,
+                         highlightbackground=p["border"], highlightcolor=p["border"])
+        self.app, self.result = app, False
+        self.withdraw()
+        self.title(title)
+        self.resizable(False, False)
+        self.transient(app.root)
+        try:
+            self.iconphoto(False, *app._icons)
+        except Exception:
+            pass
+
+        body = tk.Frame(self, bg=p["card"])
+        body.pack(fill="both", expand=True, padx=px(26), pady=(px(24), px(20)))
+        top = tk.Frame(body, bg=p["card"])
+        top.pack(fill="x")
+        color, glyph = self.TONES.get(tone, self.TONES["question"])
+        s = px(46)
+        badge = tk.Canvas(top, width=s, height=s, bg=p["card"], highlightthickness=0, bd=0)
+        badge.create_image(0, 0, anchor="nw",
+                           image=app.painter.rounded(s, s, px(14), mix(p[color], p["card"], 0.86), p["card"]))
+        badge.create_text(s / 2, s / 2, text=glyph, fill=p[color], font=(FONT_SEMI, 18))
+        badge.pack(side="left", anchor="n")
+        text = tk.Frame(top, bg=p["card"])
+        text.pack(side="left", fill="x", expand=True, padx=(px(16), 0))
+        app._label(text, title, 13, "semi", wraplength=px(width), justify="left").pack(anchor="w", pady=(px(2), 0))
+        if message:
+            app._label(text, message, 10, color="muted", wraplength=px(width),
+                       justify="left").pack(anchor="w", pady=(px(6), 0))
+        if build:
+            build(text)
+
+        buttons = tk.Frame(body, bg=p["card"])
+        buttons.pack(fill="x", pady=(px(24), 0))
+        RoundButton(buttons, app, ok, self._ok, ok_kind, size=10, padx=18, pady=9).pack(side="right")
+        if cancel:
+            RoundButton(buttons, app, cancel, self._close, "secondary", size=10, padx=18,
+                        pady=9).pack(side="right", padx=(0, px(8)))
+        self.bind("<Return>", lambda e: self._ok())
+        self.bind("<Escape>", lambda e: self._close())
+        self.protocol("WM_DELETE_WINDOW", self._close)
+
+        # Centre over the main window, a little above the middle
+        self.update_idletasks()
+        root = app.root
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        x = root.winfo_rootx() + (root.winfo_width() - w) // 2
+        y = root.winfo_rooty() + max((root.winfo_height() - h) // 3, 0)
+        self.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        self.deiconify()
+        set_dark_titlebar(self, app.dark)
+        try:
+            self.wait_visibility()
+            self.grab_set()
+        except tk.TclError:
+            pass
+        self.focus_force()
+        self.wait_window()
+
+    def _ok(self):
+        self.result = True
+        self.destroy()
+
+    def _close(self):
+        self.destroy()
+
+
 class FileShareApp:
     def __init__(self, root):
         self.root = root
@@ -2493,6 +2569,31 @@ class FileShareApp:
         font = (FONT_SEMI if weight == "semi" else FONT, size)
         kw.setdefault("bg", parent.cget("bg"))
         return tk.Label(parent, text=text, fg=self.p[color], font=font, **kw)
+
+    def ask(self, title, message, ok="Yes", cancel="Cancel", **kw):
+        """Ask a yes/no question in the app's own dialog; True if the user chose `ok`."""
+        return Dialog(self, title, message, ok, cancel, **kw).result
+
+    def alert(self, title, message, tone="error", **kw):
+        Dialog(self, title, message, "OK", None, tone=tone, **kw)
+
+    def _folder_rows(self, parent, rows):
+        """Rows of folder icon + caption + name on a soft panel, for the folder-switch dialog."""
+        p, px = self.p, self.px
+        panel = Card(parent, self, fill=p["surface2"], outline=None, radius=12, pad=(14, 12))
+        panel.pack(fill="x", pady=(px(16), 0))
+        for i, (caption, name, color) in enumerate(rows):
+            if i:
+                self._label(panel.body, "\u2193", 11, color="muted").pack(anchor="w", padx=(px(9), 0))
+            row = tk.Frame(panel.body, bg=p["surface2"])
+            row.pack(fill="x")
+            tk.Label(row, image=self.painter.folder_tile(px(32), p["folder_soft"], p["folder"], p["surface2"]),
+                     bg=p["surface2"], bd=0).pack(side="left")
+            t = tk.Frame(row, bg=p["surface2"])
+            t.pack(side="left", padx=(px(12), 0))
+            self._label(t, caption, 8, "semi", color=color).pack(anchor="w")
+            self._label(t, elide_middle(name, tkfont.Font(family=FONT_SEMI, size=10), px(280)),
+                        10, "semi").pack(anchor="w")
 
     def _section(self, parent, text):
         return self._label(parent, text, 8, "semi", "muted")
@@ -2840,16 +2941,17 @@ class FileShareApp:
         if self.state is not None:
             new_name = os.path.basename(folder) or folder
             devices = len(self.state.snapshot()["devices"])
-            who = (f"\n\n{devices} device{'s are' if devices != 1 else ' is'} connected now. "
-                   if devices else "\n\n")
-            if not messagebox.askyesno(
+            who = (f"{devices} device{'s are' if devices != 1 else ' is'} connected now. " if devices else "")
+            if not self.ask(
                     "Switch the shared folder?",
-                    f"You're sharing “{self.state.root_name}”.\n\nShare “{new_name}” instead?"
                     f"{who}The link, QR code and PIN stay the same, and open pages on phones "
-                    f"switch to the new folder by themselves.", parent=self.root):
+                    f"move to the new folder by themselves.",
+                    ok="Switch folder",
+                    build=lambda f: self._folder_rows(f, [("SHARING NOW", self.state.root_name, "muted"),
+                                                          ("SWITCH TO", new_name, "accent")])):
                 return
             if not os.path.isdir(folder):
-                messagebox.showerror("Folder not found", "That folder doesn't exist anymore.", parent=self.root)
+                self.alert("Folder not found", "That folder doesn't exist anymore.")
                 return
             old_name = self.state.root_name
             self.state.set_folder(folder)
@@ -2878,7 +2980,7 @@ class FileShareApp:
         if folder and os.path.isdir(folder):
             open_in_explorer(folder)
         else:
-            messagebox.showerror("Folder not found", "Please choose a folder that exists first.")
+            self.alert("Folder not found", "Please choose a folder that exists first.")
 
     # ---------------- received files ----------------
 
@@ -2991,14 +3093,14 @@ class FileShareApp:
     def start_server(self):
         folder = self.folder.get().strip()
         if not folder or not os.path.isdir(folder):
-            messagebox.showerror("Folder not found", "Please choose a folder that exists.")
+            self.alert("Folder not found", "Please choose a folder that exists.")
             return
         try:
             port = int(self.port.get())
             if not (1 <= port <= 65535):
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid port", "The port must be a number between 1 and 65535 (8000 is a good choice).")
+            self.alert("Invalid port", "The port must be a number between 1 and 65535 (8000 is a good choice).")
             return
 
         state = ServerState(folder, self.uploads_enabled.get(), self.cfg["pin"] if self.require_pin.get() else "",
@@ -3011,7 +3113,7 @@ class FileShareApp:
             except OSError as e:
                 last_error = e
         if server is None:
-            messagebox.showerror("Couldn't start sharing", f"No free port was found near {port}.\n\n{last_error}")
+            self.alert("Couldn't start sharing", f"No free port was found near {port}.\n\n{last_error}")
             return
         actual = server.server_address[1]
         if actual != port:
@@ -3149,11 +3251,11 @@ class FileShareApp:
         port = self.active_port
         if not port:
             return
-        if not messagebox.askyesno(
-                "Allow phones to connect",
+        if not self.ask(
+                "Allow phones to connect?",
                 f"This adds a Windows Firewall rule that lets devices on your local network "
                 f"connect to port {port}, and removes any rule that blocks this app.\n\n"
-                "Windows will ask for administrator permission. Continue?"):
+                "Windows will ask for administrator permission.", ok="Continue"):
             return
         self.fw_line.set("busy", "Waiting for administrator permission…")
 
@@ -3209,16 +3311,30 @@ class FileShareApp:
             self.root.after(1500, lambda: self.copy_btn.set(text="Copy link"))
 
     def show_help(self):
-        messagebox.showinfo(
-            "If a phone can't connect",
-            "1.  Put the phone on the same Wi-Fi as this PC (not mobile data).\n\n"
-            "2.  Press “Fix connection” in the sharing panel so Windows Firewall lets the phone in.\n\n"
-            "3.  Type the address exactly as shown, starting with http:// (not https://).\n\n"
-            "4.  Turn off VPN apps on the PC and on the phone.\n\n"
-            "5.  Guest and public Wi-Fi often stop devices from seeing each other. Use your home Wi-Fi, "
-            "or turn on Mobile Hotspot on this PC and connect the phone to it.\n\n"
-            "6.  If this PC has more than one network (Wi-Fi, Ethernet, VPN), pick the one the phone is on "
-            "under Settings → Network.")
+        steps = (
+            "Put the phone on the same Wi-Fi as this PC (not mobile data).",
+            "Press “Fix connection” in the sharing panel so Windows Firewall lets the phone in.",
+            "Type the address exactly as shown, starting with http:// (not https://).",
+            "Turn off VPN apps on the PC and on the phone.",
+            "Guest and public Wi-Fi often stop devices from seeing each other. Use your home Wi-Fi, "
+            "or turn on Mobile Hotspot on this PC and connect the phone to it.",
+            "If this PC has more than one network (Wi-Fi, Ethernet, VPN), pick the one the phone is on "
+            "under Settings → Network.",
+        )
+
+        def build(parent):
+            p, px, d = self.p, self.px, self.px(22)
+            for i, text in enumerate(steps, 1):
+                r = tk.Frame(parent, bg=p["card"])
+                r.pack(anchor="w", fill="x", pady=(px(10), 0))
+                n = tk.Canvas(r, width=d, height=d, bg=p["card"], highlightthickness=0)
+                n.pack(side="left", anchor="n")
+                n.create_image(0, 0, anchor="nw", image=self.painter.circle(d, p["accent_soft"], p["card"]))
+                n.create_text(d / 2, d / 2, text=str(i), fill=p["accent"], font=(FONT_SEMI, 9))
+                self._label(r, text, 10, wraplength=px(380), justify="left").pack(side="left", padx=(px(12), 0))
+
+        Dialog(self, "If a phone can't connect", "Try these one at a time:", "Got it",
+               tone="info", build=build, width=414)
 
     # ---------------- updates ----------------
 
@@ -3257,11 +3373,10 @@ class FileShareApp:
         if not (IS_WINDOWS and getattr(sys, "frozen", False) and info["setup_url"]):
             webbrowser.open(info["page_url"])
             return
-        if not messagebox.askyesno(
-                f"Update to {info['version']}",
-                f"Download and install {APP_NAME} {info['version']}?\n\n"
-                f"The app will close while it updates and open again when it's done. "
-                f"Sharing stops until then.", parent=self.root):
+        if not self.ask(
+                f"Update to version {info['version']}?",
+                f"You have {APP_VERSION}. The app closes while it updates and opens again when it's done. "
+                f"Sharing stops until then.", ok="Update now", cancel="Later"):
             return
         self.update_btn.set(text="Downloading…", enabled=False)
         self.log(f"Downloading version {info['version']}…")
@@ -3292,10 +3407,11 @@ class FileShareApp:
     def on_close(self, ask=True):
         if self.server and ask:
             devices = len(self.state.snapshot()["devices"])
-            if devices and not messagebox.askyesno(
+            if devices and not self.ask(
                     "Stop sharing and close?",
                     f"{devices} device{'s are' if devices != 1 else ' is'} still connected. Closing stops sharing, "
-                    f"and any download or upload in progress will fail.\n\nClose {APP_NAME}?", parent=self.root):
+                    f"and any download or upload in progress will fail.",
+                    ok="Stop and close", cancel="Keep sharing", tone="warn", ok_kind="danger"):
                 return
         if self.server:
             self.stop_server()
